@@ -1,0 +1,39 @@
+/* Papaya Panic Grand Prix page shell: the canvas is the whole game, letterboxed on a
+   deep-teal backdrop so the island colours pop on any monitor. */
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: radial-gradient(120% 120% at 50% 30%, #0d4f57 0%, #07303a 55%, #04222b 100%);
+  font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+  overflow: hidden;
+}
+
+#stage {
+  height: 100%;
+  display: grid;
+  place-items: center;
+}
+
+#race-canvas {
+  width: min(100vw, calc(100vh * 16 / 9));
+  height: min(100vh, calc(100vw * 9 / 16));
+  display: block;
+  border-radius: 10px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55), 0 0 0 3px rgba(255, 209, 102, 0.35);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#fallback {
+  position: absolute;
+  color: #ffe9b8;
+  font-size: 18px;
+  text-align: center;
+  padding: 0 24px;
+  z-index: -1;
+}
