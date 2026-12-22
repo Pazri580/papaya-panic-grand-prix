@@ -24,7 +24,12 @@ node serve.ts          # then visit http://localhost:8080
 | Shift (hold through a turn) | drift — release for a mini-boost |
 | E or right-click | use the item in your slot |
 | Mouse hold | steer toward the cursor (and accelerate) |
+| Touch buttons | on-screen steer, GAS / BRAKE / DRIFT holds, ITEM and pause taps (appear on touch devices) |
 | P / R / M | pause / back on road / mute |
+
+Drive against the circuit for more than a moment and a flashing WRONG WAY
+warning appears until you turn back; hiding the tab or losing focus
+auto-pauses the race instead of costing you a lap.
 
 Items are drawn by race position — leaders get defensive peels and shields,
 the back of the pack gets chili boosts and durians — so a bad first lap is

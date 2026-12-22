@@ -41,6 +41,8 @@ const race = {
   rand: seededRandom(987654321),
   resultsAt: 0,
   goFlashUntil: 0,
+  wrongWayTimer: 0,        // seconds spent driving against the circuit
+  wrongWay: false,
 };
 
 function placeKartsOnGrid() {
@@ -56,6 +58,8 @@ function placeKartsOnGrid() {
 
 function resetRace() {
   race.time = 0;
+  race.wrongWayTimer = 0;
+  race.wrongWay = false;
   race.crates = buildCrateField();
   race.hazards = [];
   race.particles = [];
@@ -260,6 +264,10 @@ function onPlayerFinished() {
 // --- input -------------------------------------------------------------------
 const keys = new Set();
 const mouse = { x: 0, y: 0, down: false };
+// On-screen touch buttons (shown on coarse pointers / first touch). Each
+// flag mirrors a held button so playerControls can merge touch with the
+// keyboard and mouse instead of treating them as separate schemes.
+const touch = { left: false, right: false, gas: false, brake: false, drift: false };
 let autopilotPlayer = false;    // screenshot and smoke-test driver
 
 function playerControls() {
@@ -267,11 +275,11 @@ function playerControls() {
     const player = race.karts[0];
     return aiControls(player, STEP, race.time, 0);
   }
-  const up = keys.has('KeyW') || keys.has('ArrowUp');
-  const down = keys.has('KeyS') || keys.has('ArrowDown');
+  const up = keys.has('KeyW') || keys.has('ArrowUp') || touch.gas;
+  const down = keys.has('KeyS') || keys.has('ArrowDown') || touch.brake;
   let steer = 0;
-  if (keys.has('KeyA') || keys.has('ArrowLeft')) steer -= 1;
-  if (keys.has('KeyD') || keys.has('ArrowRight')) steer += 1;
+  if (keys.has('KeyA') || keys.has('ArrowLeft') || touch.left) steer -= 1;
+  if (keys.has('KeyD') || keys.has('ArrowRight') || touch.right) steer += 1;
   if (mouse.down && race.state === 'racing') {
     // Steer toward the cursor: convert screen point to world, compare headings.
     const player = race.karts[0];
@@ -285,7 +293,7 @@ function playerControls() {
   return {
     throttle: up ? 1 : down ? -1 : (mouse.down && race.state === 'racing' ? 1 : 0),
     steer,
-    drift: keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('Space'),
+    drift: keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('Space') || touch.drift,
   };
 }
 
@@ -349,6 +357,72 @@ window.addEventListener('keydown', (event) => {
   if (event.code === 'KeyM') audio.toggleMute();
 });
 window.addEventListener('keyup', (event) => keys.delete(event.code));
+
+// Touch buttons: hold-to-drive pedals and steering on the left, item and
+// pause as taps. The overlay only appears on coarse pointers (or after the
+// first real touch), so desktop screenshots and mouse play stay clean.
+const touchOverlay = document.getElementById('touch-controls');
+function revealTouchControls() { document.body.classList.add('touch'); }
+if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) revealTouchControls();
+window.addEventListener('touchstart', revealTouchControls, { once: true, passive: true });
+
+function bindHoldButton(id, flag) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const press = (event) => {
+    event.preventDefault();
+    audio.unlock();
+    touch[flag] = true;
+    el.classList.add('held');
+    if (event.pointerId != null && el.setPointerCapture) {
+      try { el.setPointerCapture(event.pointerId); } catch { /* capture is best-effort */ }
+    }
+  };
+  const release = (event) => {
+    event.preventDefault();
+    touch[flag] = false;
+    el.classList.remove('held');
+  };
+  el.addEventListener('pointerdown', press);
+  el.addEventListener('pointerup', release);
+  el.addEventListener('pointercancel', release);
+  el.addEventListener('contextmenu', (event) => event.preventDefault());
+}
+bindHoldButton('touch-left', 'left');
+bindHoldButton('touch-right', 'right');
+bindHoldButton('touch-gas', 'gas');
+bindHoldButton('touch-brake', 'brake');
+bindHoldButton('touch-drift', 'drift');
+
+const itemButton = document.getElementById('touch-item');
+if (itemButton) {
+  itemButton.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    audio.unlock();
+    if (race.state === 'racing') useItem(race.karts[0]);
+    else if (race.state === 'menu' || race.state === 'results') startRace();
+  });
+}
+const pauseButton = document.getElementById('touch-pause');
+if (pauseButton) {
+  pauseButton.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    if (race.state === 'racing' || race.state === 'countdown') race.paused = !race.paused;
+  });
+}
+if (touchOverlay) {
+  // Buttons must never fall through to the canvas mouse-steer underneath.
+  touchOverlay.addEventListener('pointerdown', (event) => event.stopPropagation());
+}
+
+// Losing the tab mid-race should not cost a lap: auto-pause on hide/blur.
+// Resuming stays manual (P, Esc or the pause button) so the player chooses
+// the moment, exactly like a deliberate pause.
+function autoPause() {
+  if (race.state === 'racing' || race.state === 'countdown') race.paused = true;
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) autoPause(); });
+window.addEventListener('blur', autoPause);
 
 // --- simulation --------------------------------------------------------------
 function simulateStep() {
@@ -449,6 +523,23 @@ function simulateStep() {
   stepParticles(STEP);
   updatePlaces();
 
+  // Wrong-way detection: compare the player's heading with the circuit
+  // tangent at their progress. A spin-out or a three-point turn points the
+  // kart backwards briefly, so only warn after most of a second of actually
+  // driving against the track at speed.
+  if (race.state === 'racing' && !player.finished && player.speed > 90 && player.spinTimer <= 0) {
+    const here = pointAt(player.progress / SAMPLE_COUNT, 0);
+    const ahead = pointAt((player.progress + 6) / SAMPLE_COUNT, 0);
+    const tangent = Math.atan2(ahead.y - here.y, ahead.x - here.x);
+    let diff = player.angle - tangent;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    race.wrongWayTimer = Math.cos(diff) < -0.35 ? race.wrongWayTimer + STEP : 0;
+  } else {
+    race.wrongWayTimer = 0;
+  }
+  race.wrongWay = race.wrongWayTimer > 0.8;
+
   if (race.state === 'results' && race.time - race.resultsAt > 25) {
     // Give stragglers a projected finish so the table is complete.
     for (const kart of race.karts) {
@@ -522,6 +613,22 @@ function draw(now) {
   else if (race.state === 'countdown') { drawHud(ctx, race); drawCountdown(ctx, race); }
   else if (race.state === 'racing') drawHud(ctx, race);
   else if (race.state === 'results') drawResults(ctx, race);
+  if (race.state === 'racing' && race.wrongWay && !race.paused) {
+    // Flashing pill under the top HUD: hard to miss, gone the moment the
+    // kart points back down the circuit.
+    const flash = Math.floor(now * 3) % 2 === 0;
+    ctx.fillStyle = flash ? 'rgba(214,40,57,0.92)' : 'rgba(120,10,24,0.92)';
+    const w = 340, h = 56, x = VIEW.width / 2 - w / 2, y = 92;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 28);
+    ctx.fill();
+    ctx.font = '900 32px "Trebuchet MS", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fff8e7';
+    ctx.fillText('⚠ WRONG WAY!', VIEW.width / 2, y + h / 2 + 1);
+    ctx.textBaseline = 'alphabetic';
+  }
   if (race.paused) {
     ctx.fillStyle = 'rgba(6,30,28,0.55)';
     ctx.fillRect(0, 0, VIEW.width, VIEW.height);
@@ -625,6 +732,8 @@ window.__papaya = {
       playerLap: player.lap,
       playerProgress: Math.round(player.progress),
       playerSpeed: Math.round(player.speed),
+      wrongWay: race.wrongWay,
+      paused: race.paused,
       finished: race.karts.filter((k) => k.finished).length,
     };
   },

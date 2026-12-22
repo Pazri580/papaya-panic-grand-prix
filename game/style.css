@@ -29,6 +29,64 @@ html, body {
   -webkit-user-select: none;
 }
 
+/* Touch overlay: hidden until main.js adds .touch to <body> (coarse pointer
+   or first touch), so desktop play and screenshots stay clean. The container
+   lets touches fall through to the canvas; only the buttons catch them. */
+#touch-controls {
+  display: none;
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+
+body.touch #touch-controls { display: block; }
+
+.touch-cluster {
+  position: absolute;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+}
+
+.touch-left-cluster { left: max(14px, env(safe-area-inset-left)); }
+.touch-right-cluster { right: max(14px, env(safe-area-inset-right)); }
+
+.touch-btn {
+  pointer-events: auto;
+  min-width: 64px;
+  min-height: 64px;
+  padding: 10px 14px;
+  border: 2px solid rgba(255, 248, 231, 0.65);
+  border-radius: 18px;
+  background: rgba(6, 48, 44, 0.55);
+  color: #fff8e7;
+  font: 800 15px "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+  letter-spacing: 0.04em;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.touch-btn.held { background: rgba(255, 133, 0, 0.75); }
+.touch-steer { min-width: 76px; min-height: 76px; font-size: 26px; border-radius: 50%; }
+.touch-pedal { min-height: 88px; }
+.touch-gas { background: rgba(16, 120, 70, 0.6); }
+.touch-gas.held { background: rgba(6, 214, 160, 0.8); }
+
+.touch-pause {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  /* Left of the HUD item box in the top-right corner. */
+  right: min(196px, 24vw);
+  min-width: 52px;
+  min-height: 52px;
+  border-radius: 50%;
+  font-size: 17px;
+}
+
 #fallback {
   position: absolute;
   color: #ffe9b8;
